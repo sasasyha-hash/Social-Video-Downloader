@@ -10,6 +10,7 @@
 
 let originalDocumentTitle = typeof document !== 'undefined' ? document.title : '';
 let titleFlashTimer: ReturnType<typeof setInterval> | null = null;
+let activeTitleListenerCleanup: (() => void) | null = null;
 
 // Clean Notification Icon SVG Data URI (Download & Film badge)
 const NOTIFICATION_ICON_SVG =
@@ -144,6 +145,10 @@ export function playNotificationChime(style: DownloadSoundStyle = 'chime'): void
       osc3.start(now + 0.24);
       osc3.stop(now + 0.85);
     }
+
+    setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 1400);
   } catch (e) {
     // AudioContext blocked by browser policy without user gesture
   }
@@ -182,18 +187,20 @@ export function startTabTitleAlert(alertText: string): void {
   // Setup auto-clear when window gains focus
   const clearOnFocus = () => {
     stopTabTitleAlert();
-    window.removeEventListener('focus', clearOnFocus);
-    document.removeEventListener('visibilitychange', handleVisibility);
   };
 
   const handleVisibility = () => {
     if (document.visibilityState === 'visible') {
-      clearOnFocus();
+      stopTabTitleAlert();
     }
   };
 
   window.addEventListener('focus', clearOnFocus);
   document.addEventListener('visibilitychange', handleVisibility);
+  activeTitleListenerCleanup = () => {
+    window.removeEventListener('focus', clearOnFocus);
+    document.removeEventListener('visibilitychange', handleVisibility);
+  };
 }
 
 /**
@@ -203,6 +210,10 @@ export function stopTabTitleAlert(): void {
   if (titleFlashTimer) {
     clearInterval(titleFlashTimer);
     titleFlashTimer = null;
+  }
+  if (activeTitleListenerCleanup) {
+    activeTitleListenerCleanup();
+    activeTitleListenerCleanup = null;
   }
   if (originalDocumentTitle && typeof document !== 'undefined') {
     document.title = originalDocumentTitle;

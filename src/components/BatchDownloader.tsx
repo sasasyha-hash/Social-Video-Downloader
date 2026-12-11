@@ -1633,21 +1633,21 @@ export default function BatchDownloader({
       </div>
 
       {/* Multiline Input Card */}
-      <section className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl shadow-slate-950/70 backdrop-blur-xl flex flex-col gap-3">
-        <div className="flex items-center justify-between">
-          <label className="text-xs sm:text-sm font-semibold text-slate-200 flex items-center gap-2">
-            <ListPlus className="w-4 h-4 text-indigo-400 shrink-0" />
-            <span>
+      <section className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xl shadow-slate-950/70 backdrop-blur-xl flex flex-col gap-3 min-w-0 overflow-hidden">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <label className="text-xs sm:text-sm font-semibold text-slate-200 flex items-start sm:items-center gap-2 min-w-0">
+            <ListPlus className="w-4 h-4 text-indigo-400 shrink-0 mt-0.5 sm:mt-0" />
+            <span className="min-w-0">
               {isKm
                 ? 'បញ្ចូលតំណភ្ជាប់ TikTok (1 URL ក្នុងមួយជួរ / Newline): មានវីដេអូចំនួនប៉ុន្មាន ទំលាក់ទៅផ្ទាំងទាញយកប៉ុន្នោះ កុំបន្ថែមlink'
                 : 'Enter TikTok URLs (1 URL per line): Send only entered videos to download queue, no extra links'}
             </span>
           </label>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <span
               id="detected-urls-counter"
-              className={`text-xs font-mono font-semibold px-2.5 py-0.5 rounded-full border ${
+              className={`text-xs font-mono font-semibold px-2.5 py-0.5 rounded-full border whitespace-nowrap ${
                 detectedUrls.length > 0
                   ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                   : 'bg-slate-800 text-slate-400 border-slate-700'
@@ -1661,7 +1661,7 @@ export default function BatchDownloader({
             <button
               id="batch-paste-btn"
               onClick={handlePasteClipboard}
-              className="text-xs font-medium text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1 cursor-pointer"
+              className="text-xs font-medium text-slate-400 hover:text-white bg-slate-800 hover:bg-slate-700 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1 cursor-pointer whitespace-nowrap"
               title={isKm ? 'បិទភ្ជាប់ពី Clipboard' : 'Paste from clipboard'}
             >
               <Copy className="w-3 h-3" />
@@ -1936,21 +1936,21 @@ export default function BatchDownloader({
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
             {/* Direct Schedule button from input */}
             <button
               id="batch-input-schedule-btn"
               type="button"
               onClick={handleScheduleFromInput}
               disabled={detectedUrls.length === 0 && queue.length === 0}
-              className={`btn-3d-glass text-xs sm:text-sm px-4 py-2.5 gap-2 disabled:opacity-50 ${
+              className={`btn-3d-glass w-full sm:w-auto max-w-full text-xs sm:text-sm px-4 py-2.5 gap-2 disabled:opacity-50 ${
                 scheduledStartTime
                   ? 'btn-3d-glass-indigo text-white shadow-lg ring-1 ring-indigo-400/50'
                   : 'btn-3d-glass-slate text-slate-200 hover:text-white'
               }`}
               title={isKm ? 'កំណត់កាលវិភាគម៉ោងទាញយកជាក់លាក់' : 'Schedule bulk download for a specific time'}
             >
-              <Clock className="w-4 h-4 text-indigo-400" />
+              <Clock className="w-4 h-4 text-indigo-400 shrink-0" />
               <span>
                 {scheduledStartTime
                   ? (isKm ? 'កាលវិភាគសកម្ម' : 'Scheduled')
@@ -1965,9 +1965,9 @@ export default function BatchDownloader({
               id="batch-queue-drop-btn"
               onClick={() => handleAddToQueue(true, selectedInputUrls.size > 0 && selectedInputUrls.size < detectedUrls.length)}
               disabled={detectedUrls.length === 0 || selectedInputUrls.size === 0}
-              className="btn-3d-glass btn-3d-glass-emerald text-slate-950 font-bold text-xs sm:text-sm px-5 py-2.5 gap-2 disabled:opacity-50"
+              className="btn-3d-glass btn-3d-glass-emerald w-full sm:w-auto max-w-full text-slate-950 font-bold text-xs sm:text-sm px-5 py-2.5 gap-2 disabled:opacity-50"
             >
-              <ArrowDownToLine className="w-4 h-4 text-slate-950" />
+              <ArrowDownToLine className="w-4 h-4 text-slate-950 shrink-0" />
               <span>
                 {detectedUrls.length > 0 && selectedInputUrls.size > 0 && selectedInputUrls.size < detectedUrls.length
                   ? (isKm ? `ទម្លាក់ ${selectedInputUrls.size} វីដេអូដែលបានជ្រើសរើស` : `Drop ${selectedInputUrls.size} Selected Videos`)
@@ -1982,10 +1982,10 @@ export default function BatchDownloader({
                 id="batch-queue-append-btn"
                 onClick={() => handleAddToQueue(false, selectedInputUrls.size > 0 && selectedInputUrls.size < detectedUrls.length)}
                 disabled={detectedUrls.length === 0 || selectedInputUrls.size === 0}
-                className="btn-3d-glass btn-3d-glass-slate text-xs font-semibold px-3 py-2 text-slate-300 hover:text-white disabled:opacity-50 gap-1.5"
+                className="btn-3d-glass btn-3d-glass-slate w-full sm:w-auto max-w-full text-xs font-semibold px-3 py-2 text-slate-300 hover:text-white disabled:opacity-50 gap-1.5"
                 title={isKm ? 'បន្ថែមលើតំណភ្ជាប់ដែលមានស្រាប់ក្នុងជួរ' : 'Append to existing queue'}
               >
-                <ListPlus className="w-3.5 h-3.5" />
+                <ListPlus className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {selectedInputUrls.size > 0 && selectedInputUrls.size < detectedUrls.length
                     ? (isKm ? `+ បន្ថែម ${selectedInputUrls.size} ដែលបានជ្រើស` : `+ Append ${selectedInputUrls.size} Selected`)
@@ -1999,7 +1999,7 @@ export default function BatchDownloader({
 
       {/* Queue Progress & Status Dashboard */}
       {totalCount > 0 && (
-        <section id="batch-queue-dashboard" className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 shadow-2xl backdrop-blur-xl flex flex-col gap-5 animate-in fade-in duration-200">
+        <section id="batch-queue-dashboard" className="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 shadow-2xl backdrop-blur-xl flex flex-col gap-5 animate-in fade-in duration-200 min-w-0 overflow-hidden">
           {/* Dashboard Header Bar */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
             <div className="flex items-center gap-3">
@@ -2075,7 +2075,7 @@ export default function BatchDownloader({
                 </button>
 
                 {autoRetry && (
-                  <div className="flex items-center gap-1 border-l border-amber-500/30 pl-2 ml-1">
+                  <div className="flex flex-wrap items-center gap-1 border-t sm:border-t-0 sm:border-l border-amber-500/30 pt-1.5 sm:pt-0 sm:pl-2 sm:ml-1 w-full sm:w-auto">
                     {[
                       { val: 0, label: isKm ? 'មិនកំណត់ (ចម្បង)' : 'Unlimited (Default)' },
                       { val: 3, label: '3x' },
@@ -2146,7 +2146,7 @@ export default function BatchDownloader({
                   </button>
                 )
               ) : (
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2 max-w-full">
                   {/* Turbo Fast Check All Button */}
                   {unresolvedCount > 0 && (
                     <button
@@ -2271,7 +2271,7 @@ export default function BatchDownloader({
 
           {/* Filter and Format Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 pt-1 text-xs">
-            <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+            <div className="flex flex-wrap items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 max-w-full">
               <button
                 onClick={() => setFilter('all')}
                 className={`px-3 py-1 rounded-lg font-medium transition-colors cursor-pointer ${
@@ -2374,7 +2374,7 @@ export default function BatchDownloader({
               </label>
 
               {/* Explicit Select All and Deselect All Action Buttons */}
-              <div className="flex items-center gap-1.5 pl-2 border-l border-slate-800">
+              <div className="flex flex-wrap items-center gap-1.5 sm:pl-2 sm:border-l border-slate-800 max-w-full">
                 <button
                   type="button"
                   id="batch-select-all-btn"

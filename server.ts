@@ -9,6 +9,15 @@ const PORT = 3000;
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+
+  // Defensive security headers
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
+    next();
+  });
 
   // 1. Health check routes for Cloud Run container probes
   app.get('/api/health', (_req, res) => {
@@ -72,7 +81,11 @@ async function startServer() {
   app.use((err: any, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
     console.error('Server error:', err);
     if (!res.headersSent) {
-      res.status(500).json({ error: err?.message || 'Internal server error' });
+      const status = typeof err?.statusCode === 'number' && err.statusCode >= 400 && err.statusCode < 500
+        ? err.statusCode
+        : 500;
+      const safeMessage = status < 500 && err?.message ? err.message : 'Internal server error';
+      res.status(status).json({ error: safeMessage });
     }
   });
 

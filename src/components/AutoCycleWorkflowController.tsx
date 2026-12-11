@@ -70,9 +70,20 @@ export default function AutoCycleWorkflowController({
   const [completedCyclesCount, setCompletedCyclesCount] = useState<number>(0);
   const [selectedChannelIdx, setSelectedChannelIdx] = useState<number>(currentChannelIndex);
 
-  // References for timers
-  const timerRef = useRef<NodeJS.Timeout | null>(null);
-  const countdownIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  // References for timers & live state (prevents stale closures inside async timers)
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const countdownIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const isRunningRef = useRef<boolean>(false);
+  const stepIntervalRef = useRef<number>(stepIntervalSeconds);
+  const completedCyclesRef = useRef<number>(completedCyclesCount);
+
+  useEffect(() => {
+    stepIntervalRef.current = stepIntervalSeconds;
+  }, [stepIntervalSeconds]);
+
+  useEffect(() => {
+    completedCyclesRef.current = completedCyclesCount;
+  }, [completedCyclesCount]);
 
   // Sync selectedChannelIdx when external changes
   useEffect(() => {
@@ -82,6 +93,7 @@ export default function AutoCycleWorkflowController({
   // Clean up timers on unmount
   useEffect(() => {
     return () => {
+      isRunningRef.current = false;
       if (timerRef.current) clearTimeout(timerRef.current);
       if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
     };
@@ -123,10 +135,11 @@ export default function AutoCycleWorkflowController({
 
   // Automated Sequence Runner
   const runStepSequence = (stepNumber: number) => {
-    if (!isRunningAutoLoop) return;
+    if (!isRunningRef.current) return;
 
+    const intervalSec = Math.max(1, stepIntervalRef.current || 3);
     setCurrentActiveStep(stepNumber);
-    setCountdownRemaining(stepIntervalSeconds);
+    setCountdownRemaining(intervalSec);
 
     // Execute current step
     try {
@@ -148,12 +161,12 @@ export default function AutoCycleWorkflowController({
     }
 
     // Schedule next step countdown
-    let secondsLeft = stepIntervalSeconds;
+    let secondsLeft = intervalSec;
     if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
 
     countdownIntervalRef.current = setInterval(() => {
       secondsLeft -= 1;
-      setCountdownRemaining(secondsLeft);
+      setCountdownRemaining(Math.max(0, secondsLeft));
       if (secondsLeft <= 0) {
         if (countdownIntervalRef.current) clearInterval(countdownIntervalRef.current);
       }
@@ -162,25 +175,28 @@ export default function AutoCycleWorkflowController({
     // Schedule next step execution
     if (timerRef.current) clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
-      if (!isRunningAutoLoop) return;
+      if (!isRunningRef.current) return;
 
       if (stepNumber < 6) {
         runStepSequence(stepNumber + 1);
       } else {
         // Completed full cycle! Increment count and loop back to step 1
-        setCompletedCyclesCount(prev => prev + 1);
+        const nextCount = completedCyclesRef.current + 1;
+        completedCyclesRef.current = nextCount;
+        setCompletedCyclesCount(nextCount);
         showToast(
           isKm
-            ? `បានបញ្ចប់វិលជុំទី #${completedCyclesCount + 1}! កំពុងចាប់ផ្តើមជុំបន្ត...`
-            : `Completed cycle #${completedCyclesCount + 1}! Starting next round...`
+            ? `បានបញ្ចប់វិលជុំទី #${nextCount}! កំពុងចាប់ផ្តើមជុំបន្ត...`
+            : `Completed cycle #${nextCount}! Starting next round...`
         );
         runStepSequence(1);
       }
-    }, stepIntervalSeconds * 1000);
+    }, intervalSec * 1000);
   };
 
   // Start loop
   const handleStartLoop = () => {
+    isRunningRef.current = true;
     setIsRunningAutoLoop(true);
     setIsPaused(false);
     showToast(isKm ? 'បានចាប់ផ្តើមដំណើរការចុចវិលជុំ ដោយស្វ័យប្រវត្តិ (៦ ជំហាន)!' : 'Started 6-step Auto-Cycle Workflow Loop!');
@@ -189,6 +205,7 @@ export default function AutoCycleWorkflowController({
 
   // Pause loop
   const handlePauseLoop = () => {
+    isRunningRef.current = false;
     setIsPaused(true);
     setIsRunningAutoLoop(false);
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -198,6 +215,7 @@ export default function AutoCycleWorkflowController({
 
   // Stop loop
   const handleStopLoop = () => {
+    isRunningRef.current = false;
     setIsRunningAutoLoop(false);
     setIsPaused(false);
     setCurrentActiveStep(0);

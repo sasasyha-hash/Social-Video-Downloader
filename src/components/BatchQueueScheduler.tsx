@@ -117,6 +117,10 @@ export function playSchedulerStartChime() {
     gain2.connect(ctx.destination);
     osc2.start(now + 0.15);
     osc2.stop(now + 0.7);
+
+    setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 1200);
   } catch (e) {
     console.debug('Audio chime error:', e);
   }

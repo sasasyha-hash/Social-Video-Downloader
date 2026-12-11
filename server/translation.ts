@@ -54,10 +54,10 @@ export async function handleTranslateRequest(req: Request, res: Response) {
       return res.status(400).json({ error: 'Text to translate is required' });
     }
 
-    const cleanText = text.trim();
+    const cleanText = text.trim().slice(0, 1000);
     const target = (targetLang && LANGUAGE_NAMES[targetLang] ? targetLang : 'km') as SupportedLanguageCode;
 
-    // 1. Try Gemini API with candidate models ('gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite')
+    // 1. Try Gemini API with active models ('gemini-4-hydrogen', 'gemini-3.5-flash-lite')
     const ai = getGenAI();
     if (ai) {
       const langPromptName = {
@@ -69,17 +69,10 @@ export async function handleTranslateRequest(req: Request, res: Response) {
         tl: 'Filipino / Tagalog (Wikang Filipino)',
       }[target];
 
-      const prompt = `You are a professional film, movie, and short drama title localization translator.
-Translate the following short drama / video title into ${langPromptName}.
-Rules:
-- Translate faithfully and naturally for dramatic entertainment titles.
-- Preserve proper nouns, numbers, episode markers accurately.
-- Return ONLY the final translated title string without quotation marks, markdown, explanations, or notes.
+      const prompt = `Translate this short drama / video title into ${langPromptName}:
+${JSON.stringify(cleanText)}`;
 
-Title to translate:
-"${cleanText}"`;
-
-      const candidateModels = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
+      const candidateModels = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
 
       for (const modelName of candidateModels) {
         try {
@@ -87,8 +80,8 @@ Title to translate:
             model: modelName,
             contents: prompt,
             config: {
-              temperature: 0.2,
-              maxOutputTokens: 120,
+              systemInstruction:
+                'You are a professional film, movie, and short drama title localization translator. Translate faithfully and naturally while preserving proper nouns, numbers, and episode markers. Return ONLY the brief final translated title string with no quotation marks, markdown, or extra commentary.',
             },
           });
 
@@ -108,7 +101,7 @@ Title to translate:
             });
           }
         } catch {
-          // Model busy (e.g. 503 spike in demand) or timed out - silently try next candidate
+          // Model busy or timed out - silently try next candidate
           continue;
         }
       }
@@ -132,6 +125,7 @@ Title to translate:
       )}&dt=t&q=${encodeURIComponent(cleanText)}`;
 
       const response = await fetch(gtUrl, {
+        signal: AbortSignal.timeout(4500),
         headers: {
           'User-Agent':
             'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
@@ -164,6 +158,7 @@ Title to translate:
       )}&q=${encodeURIComponent(cleanText)}`;
 
       const response = await fetch(secondaryUrl, {
+        signal: AbortSignal.timeout(4500),
         headers: {
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
         },

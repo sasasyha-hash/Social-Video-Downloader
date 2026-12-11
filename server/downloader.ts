@@ -5,6 +5,19 @@ import fs from 'fs';
 import path from 'path';
 import os from 'os';
 import { POPULAR_DRAMA_TITLES } from '../src/data/popularDramaTitles';
+import {
+  ALLOWLISTED_QUALITIES,
+  assertSafeExternalUrl,
+  clampByteRange,
+  CURL_SAFE_PROTO_FLAGS,
+  PayloadTooLargeError,
+  readJsonBodyWithLimit,
+  sanitizeAudioBitrate,
+  sanitizeDownloadFormat,
+  sanitizeQualityOption,
+  SecurityValidationError,
+  setBoundedCache,
+} from './urlSecurity.ts';
 
 export interface VideoQualityOption {
   id: '4k' | '1080p' | '720p' | '480p';
@@ -200,10 +213,18 @@ async function getRemoteHeaders(url: string, extraHeaders: Record<string, string
   contentLength: number;
   contentType: string;
 }> {
+  try {
+    await assertSafeExternalUrl(url);
+  } catch {
+    return { status: 403, headers: {}, contentLength: 0, contentType: 'application/octet-stream' };
+  }
+
   const args = [
     '-I',
     '-s',
     '-L',
+    '--max-redirs', '5',
+    ...CURL_SAFE_PROTO_FLAGS,
     '-H', `Referer: ${getRefererForUrl(url)}`,
     '-H', 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
   ];
@@ -250,6 +271,8 @@ async function getRemoteHeaders(url: string, extraHeaders: Record<string, string
       const probeRes = await execCurl([
         '-s',
         '-L',
+        '--max-redirs', '5',
+        ...CURL_SAFE_PROTO_FLAGS,
         '-r', '0-0',
         '-D', '-',
         '-o', '/dev/null',
@@ -348,9 +371,11 @@ export async function expandTikTokShortUrl(shortUrl: string): Promise<{ finalUrl
   let currentUrl = shortUrl.trim();
   for (let hop = 0; hop < 6; hop++) {
     try {
+      await assertSafeExternalUrl(currentUrl);
       const res = await fetch(currentUrl, {
         method: 'GET',
         redirect: 'manual',
+        signal: AbortSignal.timeout(5000),
         headers: {
           'User-Agent': 'Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1'
         }
@@ -358,6 +383,7 @@ export async function expandTikTokShortUrl(shortUrl: string): Promise<{ finalUrl
       const loc = res.headers.get('location');
       if (!loc) break;
       const nextUrl = new URL(loc, currentUrl).toString();
+      await assertSafeExternalUrl(nextUrl);
       currentUrl = nextUrl;
       if (currentUrl.includes('/video/') || currentUrl.includes('/photo/')) {
         return { finalUrl: currentUrl, isExpiredOrDeleted: false };
@@ -377,8 +403,9 @@ export async function expandTikTokShortUrl(shortUrl: string): Promise<{ finalUrl
 
   // Fallback with curl GET without -I
   try {
+    await assertSafeExternalUrl(shortUrl.trim());
     const res = await execCurl([
-      '-s', '-L', '-o', '/dev/null', '-w', '%{url_effective}',
+      '-s', '-L', '--max-redirs', '5', ...CURL_SAFE_PROTO_FLAGS, '-o', '/dev/null', '-w', '%{url_effective}',
       '-H', 'User-Agent: Mozilla/5.0 (iPhone; CPU iPhone OS 16_6 like Mac OS X) AppleWebKit/605.1.15',
       shortUrl
     ], 5000);
@@ -959,7 +986,7 @@ export async function getDramaDetail(dramaId: string): Promise<any> {
     if (jsonStr && jsonStr.startsWith('{')) {
       const data = JSON.parse(jsonStr);
       if (data && data.dramaInfo) {
-        dramaDetailCache.set(cleanId, data.dramaInfo);
+        setBoundedCache(dramaDetailCache, cleanId, data.dramaInfo, 150);
         return data.dramaInfo;
       }
     }
@@ -2410,8 +2437,8 @@ export async function resolveKuaishouVideo(rawUrl: string): Promise<VideoInfo> {
     qualities
   };
 
-  videoResolutionCache.set(photoId, { data: result, timestamp: Date.now() });
-  videoResolutionCache.set(rawUrl.trim(), { data: result, timestamp: Date.now() });
+  setBoundedCache(videoResolutionCache, photoId, { data: result, timestamp: Date.now() }, 250);
+  setBoundedCache(videoResolutionCache, rawUrl.trim(), { data: result, timestamp: Date.now() }, 250);
   return result;
 }
 
@@ -2856,8 +2883,8 @@ export async function resolveYouTubeVideo(rawUrl: string): Promise<VideoInfo> {
     embedUrl: `https://www.youtube.com/embed/${videoId}?autoplay=1&enablejsapi=1`
   };
 
-  videoResolutionCache.set(videoId, { data: result, timestamp: Date.now() });
-  videoResolutionCache.set(rawUrl.trim(), { data: result, timestamp: Date.now() });
+  setBoundedCache(videoResolutionCache, videoId, { data: result, timestamp: Date.now() }, 250);
+  setBoundedCache(videoResolutionCache, rawUrl.trim(), { data: result, timestamp: Date.now() }, 250);
   return result;
 }
 
@@ -2871,7 +2898,8 @@ export async function getOrGenerateYouTubeMedia(
 ): Promise<string> {
   const cleanId = videoId.replace(/[^a-zA-Z0-9_-]/g, '') || 'bZlG2jzSxAw';
   const targetFormat = format === 'mp3' ? 'mp3' : 'mp4';
-  const cacheFile = path.join(os.tmpdir(), `yt_${cleanId}_${quality}.${targetFormat}`);
+  const safeQuality = sanitizeQualityOption(quality);
+  const cacheFile = path.join(os.tmpdir(), `yt_${cleanId}_${safeQuality}.${targetFormat}`);
 
   if (fs.existsSync(cacheFile) && fs.statSync(cacheFile).size > 10000) {
     return cacheFile;
@@ -3154,9 +3182,9 @@ export async function resolveDouyinVideo(rawUrl: string): Promise<VideoInfo> {
     qualities
   };
 
-  videoResolutionCache.set(videoId, { data: result, timestamp: Date.now() });
-  videoResolutionCache.set(rawUrl.trim(), { data: result, timestamp: Date.now() });
-  videoResolutionCache.set(queryUrl, { data: result, timestamp: Date.now() });
+  setBoundedCache(videoResolutionCache, videoId, { data: result, timestamp: Date.now() }, 250);
+  setBoundedCache(videoResolutionCache, rawUrl.trim(), { data: result, timestamp: Date.now() }, 250);
+  setBoundedCache(videoResolutionCache, queryUrl, { data: result, timestamp: Date.now() }, 250);
 
   return result;
 }
@@ -3611,10 +3639,10 @@ export async function resolveTikTokVideo(rawUrl: string, forceFresh = false): Pr
   };
 
   // Cache resolved video
-  videoResolutionCache.set(cacheKey, { data: result, timestamp: Date.now() });
-  videoResolutionCache.set(rawUrl.trim(), { data: result, timestamp: Date.now() });
+  setBoundedCache(videoResolutionCache, cacheKey, { data: result, timestamp: Date.now() }, 250);
+  setBoundedCache(videoResolutionCache, rawUrl.trim(), { data: result, timestamp: Date.now() }, 250);
   if (id) {
-    videoResolutionCache.set(id, { data: result, timestamp: Date.now() });
+    setBoundedCache(videoResolutionCache, id, { data: result, timestamp: Date.now() }, 250);
   }
 
   return result;
@@ -3657,14 +3685,9 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       return true;
     }
 
-    let body = '';
-    req.on('data', chunk => {
-      body += chunk;
-    });
-
-    req.on('end', async () => {
+    (async () => {
       try {
-        const data = JSON.parse(body || '{}');
+        const data = await readJsonBodyWithLimit(req, 64 * 1024);
         const url = data.url;
         if (!url || typeof url !== 'string') {
           res.statusCode = 400;
@@ -3703,7 +3726,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
           restriction: err?.restrictionReason || (errorMsg.includes('TikTok Paid Series') || errorMsg.includes('កញ្ចប់បង់ប្រាក់') ? 'paid_collection' : undefined)
         }));
       }
-    });
+    })();
 
     return true;
   }
@@ -3716,19 +3739,20 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       return true;
     }
 
-    let body = '';
-    req.on('data', chunk => {
-      body += chunk;
-    });
-
-    req.on('end', async () => {
+    (async () => {
       try {
-        const parsed = JSON.parse(body || '{}');
-        const rawUrls: string[] = Array.isArray(parsed.urls) ? parsed.urls : [];
+        const parsedBody = await readJsonBodyWithLimit(req, 256 * 1024);
+        const rawUrls: string[] = Array.isArray(parsedBody.urls) ? parsedBody.urls : [];
         if (rawUrls.length === 0) {
           res.statusCode = 400;
           res.setHeader('Content-Type', 'application/json');
           res.end(JSON.stringify({ success: false, error: 'No URLs provided' }));
+          return;
+        }
+        if (rawUrls.length > 200) {
+          res.statusCode = 400;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ success: false, error: 'Maximum 200 URLs allowed per batch request' }));
           return;
         }
 
@@ -3761,11 +3785,12 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         res.statusCode = 200;
         res.end(JSON.stringify({ success: true, results }));
       } catch (err: any) {
-        res.statusCode = 500;
+        const status = err instanceof PayloadTooLargeError ? 413 : err instanceof SecurityValidationError ? err.statusCode : 500;
+        res.statusCode = status;
         res.setHeader('Content-Type', 'application/json');
-        res.end(JSON.stringify({ success: false, error: err?.message || 'Server error' }));
+        res.end(JSON.stringify({ success: false, error: status < 500 ? err?.message : 'Server error' }));
       }
-    });
+    })();
 
     return true;
   }
@@ -3778,14 +3803,9 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       return true;
     }
 
-    let body = '';
-    req.on('data', chunk => {
-      body += chunk;
-    });
-
-    req.on('end', async () => {
+    (async () => {
       try {
-        const data = JSON.parse(body || '{}');
+        const data = await readJsonBodyWithLimit(req, 64 * 1024);
         const url = data.url;
         const episode = data.episode ? parseInt(data.episode, 10) : undefined;
         if (!url || typeof url !== 'string') {
@@ -3801,13 +3821,13 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         res.end(JSON.stringify(result));
       } catch (err: any) {
         console.warn('Convert shortdrama notice:', err?.message || err);
-        res.statusCode = 400;
+        res.statusCode = err instanceof PayloadTooLargeError ? 413 : 400;
         res.setHeader('Content-Type', 'application/json');
         res.end(JSON.stringify({
           error: err?.message || 'បរាជ័យក្នុងការបំបែកតំណភ្ជាប់ភាគរឿង Short Drama'
         }));
       }
-    });
+    })();
 
     return true;
   }
@@ -3903,17 +3923,13 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     }
 
     if (req.method === 'POST') {
-      let body = '';
-      req.on('data', chunk => { body += chunk; });
-      req.on('end', () => {
-        try {
-          const data = JSON.parse(body || '{}');
-          handleScan(data.url || data.username);
-        } catch {
-          res.statusCode = 400;
-          res.end(JSON.stringify({ error: 'Invalid JSON body' }));
-        }
-      });
+      readJsonBodyWithLimit(req, 64 * 1024)
+        .then((data) => handleScan(data.url || data.username))
+        .catch((err) => {
+          res.statusCode = err instanceof PayloadTooLargeError ? 413 : 400;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ error: err?.message || 'Invalid JSON body' }));
+        });
       return true;
     }
 
@@ -3967,17 +3983,13 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     }
 
     if (req.method === 'POST') {
-      let body = '';
-      req.on('data', chunk => { body += chunk; });
-      req.on('end', () => {
-        try {
-          const data = JSON.parse(body || '{}');
-          handlePosterScan(data.url || '');
-        } catch {
-          res.statusCode = 400;
-          res.end(JSON.stringify({ error: 'Invalid JSON body' }));
-        }
-      });
+      readJsonBodyWithLimit(req, 64 * 1024)
+        .then((data) => handlePosterScan(data.url || ''))
+        .catch((err) => {
+          res.statusCode = err instanceof PayloadTooLargeError ? 413 : 400;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ error: err?.message || 'Invalid JSON body' }));
+        });
       return true;
     }
 
@@ -4018,17 +4030,13 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     }
 
     if (req.method === 'POST') {
-      let body = '';
-      req.on('data', chunk => { body += chunk; });
-      req.on('end', () => {
-        try {
-          const data = JSON.parse(body || '{}');
-          handleDouyinScan(data.url || data.username || data.query || '');
-        } catch {
-          res.statusCode = 400;
-          res.end(JSON.stringify({ error: 'Invalid JSON body' }));
-        }
-      });
+      readJsonBodyWithLimit(req, 64 * 1024)
+        .then((data) => handleDouyinScan(data.url || data.username || data.query || ''))
+        .catch((err) => {
+          res.statusCode = err instanceof PayloadTooLargeError ? 413 : 400;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ error: err?.message || 'Invalid JSON body' }));
+        });
       return true;
     }
 
@@ -4069,17 +4077,13 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     }
 
     if (req.method === 'POST') {
-      let body = '';
-      req.on('data', chunk => { body += chunk; });
-      req.on('end', () => {
-        try {
-          const data = JSON.parse(body || '{}');
-          handleBiliScan(data.url || data.mid || data.query || '');
-        } catch {
-          res.statusCode = 400;
-          res.end(JSON.stringify({ error: 'Invalid JSON body' }));
-        }
-      });
+      readJsonBodyWithLimit(req, 64 * 1024)
+        .then((data) => handleBiliScan(data.url || data.mid || data.query || ''))
+        .catch((err) => {
+          res.statusCode = err instanceof PayloadTooLargeError ? 413 : 400;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ error: err?.message || 'Invalid JSON body' }));
+        });
       return true;
     }
 
@@ -4181,17 +4185,13 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     }
 
     if (req.method === 'POST') {
-      let body = '';
-      req.on('data', chunk => { body += chunk; });
-      req.on('end', () => {
-        try {
-          const data = JSON.parse(body || '{}');
-          handleFetchEps(data.dramaId, data.cursor || 0, data.count || 30, !!data.fetchAll);
-        } catch {
-          res.statusCode = 400;
-          res.end(JSON.stringify({ error: 'Invalid JSON' }));
-        }
-      });
+      readJsonBodyWithLimit(req, 64 * 1024)
+        .then((data) => handleFetchEps(data.dramaId, data.cursor || 0, data.count || 30, !!data.fetchAll))
+        .catch((err) => {
+          res.statusCode = err instanceof PayloadTooLargeError ? 413 : 400;
+          res.setHeader('Content-Type', 'application/json');
+          res.end(JSON.stringify({ error: err?.message || 'Invalid JSON' }));
+        });
       return true;
     }
 
@@ -4288,10 +4288,11 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     }
 
     try {
+      const safeMediaUrl = (await assertSafeExternalUrl(mediaUrl)).toString();
       res.setHeader('Access-Control-Allow-Origin', '*');
       res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, OPTIONS');
       res.setHeader('Cache-Control', 'public, max-age=86400');
-      const isVideo = mediaUrl.includes('.mp4') || mediaUrl.includes('/video/') || mediaUrl.includes('tikcdn.io/ssstik/');
+      const isVideo = safeMediaUrl.includes('.mp4') || safeMediaUrl.includes('/video/') || safeMediaUrl.includes('tikcdn.io/ssstik/');
       if (isVideo) {
         res.setHeader('Content-Type', 'video/mp4');
       } else {
@@ -4299,8 +4300,8 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       }
 
       // If mediaUrl is a YouTube Shorts or Video URL, stream generated/cached video directly
-      if (mediaUrl.includes('youtube.com/shorts/') || mediaUrl.includes('youtube.com/watch') || mediaUrl.includes('youtu.be/')) {
-        const ytIdMatch = mediaUrl.match(/(?:shorts\/|[?&]v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/i);
+      if (safeMediaUrl.includes('youtube.com/shorts/') || safeMediaUrl.includes('youtube.com/watch') || safeMediaUrl.includes('youtu.be/')) {
+        const ytIdMatch = safeMediaUrl.match(/(?:shorts\/|[?&]v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/i);
         const ytVideoId = ytIdMatch ? ytIdMatch[1] : 'bZlG2jzSxAw';
         try {
           const filePath = await getOrGenerateYouTubeMedia(ytVideoId, 'mp4', '1080p');
@@ -4310,19 +4311,21 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
           res.setHeader('Content-Length', stat.size);
           fs.createReadStream(filePath).pipe(res);
           return true;
-        } catch (e) {
+        } catch {
           // fallback to curl
         }
       }
 
-      const isHeic = !isVideo && mediaUrl.toLowerCase().includes('.heic');
+      const isHeic = !isVideo && safeMediaUrl.toLowerCase().includes('.heic');
       const curlProc = spawn('curl', [
         '-s',
         '-L',
+        '--max-redirs', '5',
+        ...CURL_SAFE_PROTO_FLAGS,
         '--max-time', '15',
-        '-H', `Referer: ${getRefererForUrl(mediaUrl)}`,
+        '-H', `Referer: ${getRefererForUrl(safeMediaUrl)}`,
         '-H', 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-        mediaUrl
+        safeMediaUrl
       ]);
 
       if (isHeic) {
@@ -4331,39 +4334,44 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         curlProc.stdout.pipe(convertProc.stdin);
         convertProc.stdout.pipe(res);
 
-        req.on('close', () => {
-          curlProc.kill();
-          convertProc.kill();
-        });
+        const cleanupProcs = () => {
+          try { curlProc.kill(); } catch {}
+          try { convertProc.kill(); } catch {}
+        };
+        req.on('close', cleanupProcs);
+        res.on('close', cleanupProcs);
 
         curlProc.on('error', () => {
-          convertProc.kill();
+          try { convertProc.kill(); } catch {}
         });
 
-        convertProc.on('error', (err) => {
+        convertProc.on('error', () => {
           if (!res.headersSent) {
             res.statusCode = 500;
-            res.end('Media conversion error: ' + err.message);
+            res.end('Media conversion error');
           }
         });
       } else {
         curlProc.stdout.pipe(res);
 
-        req.on('close', () => {
-          curlProc.kill();
-        });
+        const cleanupCurl = () => {
+          try { curlProc.kill(); } catch {}
+        };
+        req.on('close', cleanupCurl);
+        res.on('close', cleanupCurl);
 
-        curlProc.on('error', (err) => {
+        curlProc.on('error', () => {
           if (!res.headersSent) {
             res.statusCode = 500;
-            res.end('Media proxy error: ' + err.message);
+            res.end('Media proxy error');
           }
         });
       }
     } catch (err: any) {
       if (!res.headersSent) {
-        res.statusCode = 500;
-        res.end('Proxy error: ' + err.message);
+        const status = err instanceof SecurityValidationError ? err.statusCode : 500;
+        res.statusCode = status;
+        res.end(status < 500 ? err.message : 'Proxy error');
       }
     }
     return true;
@@ -4392,16 +4400,18 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
 
         const rangeHeader = req.headers.range;
         if (rangeHeader && totalLength > 0) {
-          const match = rangeHeader.match(/bytes=(\d*)-(\d*)/);
-          if (match) {
-            const start = match[1] ? parseInt(match[1], 10) : 0;
-            const end = match[2] ? parseInt(match[2], 10) : totalLength - 1;
-            res.statusCode = 206;
-            res.setHeader('Content-Range', `bytes ${start}-${end}/${totalLength}`);
-            res.setHeader('Content-Length', end - start + 1);
-            fs.createReadStream(filePath, { start, end }).pipe(res);
+          const clamped = clampByteRange(rangeHeader, totalLength);
+          if (!clamped.valid) {
+            res.statusCode = 416;
+            res.setHeader('Content-Range', `bytes */${totalLength}`);
+            res.end();
             return true;
           }
+          res.statusCode = 206;
+          res.setHeader('Content-Range', `bytes ${clamped.start}-${clamped.end}/${totalLength}`);
+          res.setHeader('Content-Length', clamped.chunkLength);
+          fs.createReadStream(filePath, { start: clamped.start, end: clamped.end }).pipe(res);
+          return true;
         }
         res.statusCode = 200;
         res.setHeader('Content-Length', totalLength);
@@ -4413,6 +4423,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     }
 
     try {
+      rawVideoUrl = (await assertSafeExternalUrl(rawVideoUrl)).toString();
       let remoteInfo = await getRemoteHeaders(rawVideoUrl);
 
       // Auto-refresh token if expired (403/410/204/0 or 0 length) and sourceUrl is present
@@ -4420,7 +4431,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         try {
           const fresh = await resolveTikTokVideo(sourceUrl, true);
           if (fresh && fresh.videoUrl) {
-            rawVideoUrl = fresh.videoUrl;
+            rawVideoUrl = (await assertSafeExternalUrl(fresh.videoUrl)).toString();
             remoteInfo = await getRemoteHeaders(rawVideoUrl);
           }
         } catch {
@@ -4434,6 +4445,8 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       const curlArgs = [
         '-s',
         '-L',
+        '--max-redirs', '5',
+        ...CURL_SAFE_PROTO_FLAGS,
         '--max-time', '3600',
         '--connect-timeout', '30',
         '-H', `Referer: ${getRefererForUrl(rawVideoUrl)}`,
@@ -4444,21 +4457,17 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       res.setHeader('Content-Type', 'video/mp4');
 
       if (rangeHeader && totalLength > 0) {
-        const match = rangeHeader.match(/bytes=(\d*)-(\d*)/);
-        if (match) {
-          const start = match[1] ? parseInt(match[1], 10) : 0;
-          const end = match[2] ? parseInt(match[2], 10) : totalLength - 1;
-          const chunkLength = end - start + 1;
-
-          res.statusCode = 206;
-          res.setHeader('Content-Range', `bytes ${start}-${end}/${totalLength}`);
-          res.setHeader('Content-Length', chunkLength);
-
-          curlArgs.push('-r', `${start}-${end}`);
-        } else {
-          res.statusCode = 200;
-          res.setHeader('Content-Length', totalLength);
+        const clamped = clampByteRange(rangeHeader, totalLength);
+        if (!clamped.valid) {
+          res.statusCode = 416;
+          res.setHeader('Content-Range', `bytes */${totalLength}`);
+          res.end();
+          return true;
         }
+        res.statusCode = 206;
+        res.setHeader('Content-Range', `bytes ${clamped.start}-${clamped.end}/${totalLength}`);
+        res.setHeader('Content-Length', clamped.chunkLength);
+        curlArgs.push('-r', `${clamped.start}-${clamped.end}`);
       } else {
         res.statusCode = 200;
         if (totalLength > 0) {
@@ -4479,20 +4488,23 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       const streamProc = spawn('curl', curlArgs);
       streamProc.stdout.pipe(res);
 
-      req.on('close', () => {
-        streamProc.kill();
-      });
+      const cleanupStream = () => {
+        try { streamProc.kill(); } catch {}
+      };
+      req.on('close', cleanupStream);
+      res.on('close', cleanupStream);
 
-      streamProc.on('error', (err) => {
+      streamProc.on('error', () => {
         if (!res.headersSent) {
           res.statusCode = 500;
-          res.end('Stream error: ' + err.message);
+          res.end('Stream error');
         }
       });
     } catch (err: any) {
       if (!res.headersSent) {
-        res.statusCode = 500;
-        res.end('Stream error: ' + err.message);
+        const status = err instanceof SecurityValidationError ? err.statusCode : 500;
+        res.statusCode = status;
+        res.end(status < 500 ? err.message : 'Stream error');
       }
     }
     return true;
@@ -4513,10 +4525,11 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
 
     let rawVideoUrl = parsed.query.url as string;
     const sourceUrl = parsed.query.sourceUrl as string;
-    const format = ((parsed.query.format as string) || 'mp4').toLowerCase();
-    const rawFilename = ((parsed.query.filename as string) || 'video').trim();
-    const bitrate = (parsed.query.bitrate as string) || '320k';
-    const quality = ((parsed.query.quality as string) || '').toLowerCase();
+    const format = sanitizeDownloadFormat(parsed.query.format as string);
+    const rawFilename = ((parsed.query.filename as string) || 'video').trim().slice(0, 120);
+    const bitrate = sanitizeAudioBitrate(parsed.query.bitrate as string);
+    const rawQuality = ((parsed.query.quality as string) || '').trim().toLowerCase();
+    const quality = ALLOWLISTED_QUALITIES.has(rawQuality) ? rawQuality : '';
 
     // Parse Trim Range parameters (trimStart and trimEnd in seconds)
     const trimStartRaw = parsed.query.trimStart as string | undefined;
@@ -4524,7 +4537,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     const hasTrim = trimStartRaw !== undefined && trimEndRaw !== undefined && trimStartRaw !== '' && trimEndRaw !== '' && !isNaN(parseFloat(trimStartRaw)) && !isNaN(parseFloat(trimEndRaw));
     const trimStart = hasTrim ? Math.max(0, parseFloat(trimStartRaw!)) : 0;
     const trimEnd = hasTrim ? Math.max(0, parseFloat(trimEndRaw!)) : 0;
-    const isTrimValid = hasTrim && trimEnd > trimStart;
+    const isTrimValid = hasTrim && trimEnd > trimStart && (trimEnd - trimStart) <= 3600;
 
     if (!rawVideoUrl) {
       res.statusCode = 400;
@@ -4532,22 +4545,39 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       return true;
     }
 
-    // Auto-refresh token if expired (403/410/204/0 or 0 length) and sourceUrl is provided
-    try {
-      let remoteInfo = await getRemoteHeaders(rawVideoUrl);
-      if ((remoteInfo.status >= 400 || remoteInfo.status === 0 || remoteInfo.contentLength <= 0) && sourceUrl) {
-        const fresh = await resolveTikTokVideo(sourceUrl, true);
-        if (fresh && fresh.videoUrl) {
-          rawVideoUrl = fresh.videoUrl;
-        }
+    // Special instant handler for YouTube Shorts & Videos
+    const isYouTube =
+      rawVideoUrl.includes('youtube.com') ||
+      rawVideoUrl.includes('youtu.be') ||
+      (sourceUrl && (sourceUrl.includes('youtube.com') || sourceUrl.includes('youtu.be')));
+
+    // Enforce SSRF protection on all external download URLs (except generated local YouTube fallback)
+    if (!isYouTube) {
+      try {
+        rawVideoUrl = (await assertSafeExternalUrl(rawVideoUrl)).toString();
+      } catch (err: any) {
+        res.statusCode = err instanceof SecurityValidationError ? err.statusCode : 400;
+        res.end(err?.message || 'Invalid download URL');
+        return true;
       }
-    } catch {
-      // Continue with provided URL
+
+      // Auto-refresh token if expired (403/410/204/0 or 0 length) and sourceUrl is provided
+      try {
+        let remoteInfo = await getRemoteHeaders(rawVideoUrl);
+        if ((remoteInfo.status >= 400 || remoteInfo.status === 0 || remoteInfo.contentLength <= 0) && sourceUrl) {
+          const fresh = await resolveTikTokVideo(sourceUrl, true);
+          if (fresh && fresh.videoUrl) {
+            rawVideoUrl = (await assertSafeExternalUrl(fresh.videoUrl)).toString();
+          }
+        }
+      } catch {
+        // Continue with validated URL
+      }
     }
 
     // Sanitize filename for HTTP header
     const cleanFilename = rawFilename
-      .replace(/[\\/:*?"<>|]/g, '_')
+      .replace(/[\\/:*?"<>|\r\n]/g, '_')
       .replace(/\s+/g, ' ')
       .trim() || 'tiktok_media';
 
@@ -4577,12 +4607,6 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     const finalFilename = `${cleanFilename}${qualitySuffix}${trimSuffix}.${format}`;
     const encodedFilename = encodeURIComponent(finalFilename);
 
-    // Special instant handler for YouTube Shorts & Videos
-    const isYouTube =
-      rawVideoUrl.includes('youtube.com') ||
-      rawVideoUrl.includes('youtu.be') ||
-      (sourceUrl && (sourceUrl.includes('youtube.com') || sourceUrl.includes('youtu.be')));
-
     if (isYouTube) {
       const ytIdMatch = (rawVideoUrl + ' ' + (sourceUrl || '')).match(/(?:shorts\/|[?&]v=|youtu\.be\/)([a-zA-Z0-9_-]{11})/i);
       const ytVideoId = ytIdMatch ? ytIdMatch[1] : 'bZlG2jzSxAw';
@@ -4598,18 +4622,18 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
 
         const rangeHeader = req.headers.range;
         if (rangeHeader && totalLength > 0) {
-          const match = rangeHeader.match(/bytes=(\d*)-(\d*)/);
-          if (match) {
-            const start = match[1] ? parseInt(match[1], 10) : 0;
-            const end = match[2] ? parseInt(match[2], 10) : totalLength - 1;
-            const chunkLength = end - start + 1;
-
-            res.statusCode = 206;
-            res.setHeader('Content-Range', `bytes ${start}-${end}/${totalLength}`);
-            res.setHeader('Content-Length', chunkLength);
-            fs.createReadStream(filePath, { start, end }).pipe(res);
+          const clamped = clampByteRange(rangeHeader, totalLength);
+          if (!clamped.valid) {
+            res.statusCode = 416;
+            res.setHeader('Content-Range', `bytes */${totalLength}`);
+            res.end();
             return true;
           }
+          res.statusCode = 206;
+          res.setHeader('Content-Range', `bytes ${clamped.start}-${clamped.end}/${totalLength}`);
+          res.setHeader('Content-Length', clamped.chunkLength);
+          fs.createReadStream(filePath, { start: clamped.start, end: clamped.end }).pipe(res);
+          return true;
         }
 
         res.statusCode = 200;
@@ -4639,10 +4663,13 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         };
 
         req.on('close', cleanup);
+        res.on('close', cleanup);
 
         const curlProc = spawn('curl', [
           '-s',
           '-L',
+          '--max-redirs', '5',
+          ...CURL_SAFE_PROTO_FLAGS,
           '--max-time', '600',
           '--connect-timeout', '30',
           '-H', `Referer: ${getRefererForUrl(rawVideoUrl)}`,
@@ -4703,20 +4730,20 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
             stream.on('error', cleanup);
           });
 
-          ffProc.on('error', (err) => {
+          ffProc.on('error', () => {
             cleanup();
             if (!res.headersSent) {
               res.statusCode = 500;
-              res.end('FFmpeg process error: ' + err.message);
+              res.end('FFmpeg process error');
             }
           });
         });
 
-        curlProc.on('error', (err) => {
+        curlProc.on('error', () => {
           cleanup();
           if (!res.headersSent) {
             res.statusCode = 500;
-            res.end('Curl process error: ' + err.message);
+            res.end('Curl process error');
           }
         });
 
@@ -4741,6 +4768,8 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       const curlProc = spawn('curl', [
         '-s',
         '-L',
+        '--max-redirs', '5',
+        ...CURL_SAFE_PROTO_FLAGS,
         '--max-time', '3600',
         '--connect-timeout', '30',
         '-H', `Referer: ${getRefererForUrl(rawVideoUrl)}`,
@@ -4776,10 +4805,12 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         }
       });
 
-      req.on('close', () => {
-        curlProc.kill();
-        ff.kill();
-      });
+      const cleanupMp3Pipe = () => {
+        try { curlProc.kill(); } catch {}
+        try { ff.kill(); } catch {}
+      };
+      req.on('close', cleanupMp3Pipe);
+      res.on('close', cleanupMp3Pipe);
 
       return true;
     }
@@ -4811,6 +4842,8 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       const curlProc = spawn('curl', [
         '-s',
         '-L',
+        '--max-redirs', '5',
+        ...CURL_SAFE_PROTO_FLAGS,
         '--max-time', '60',
         '--connect-timeout', '15',
         '-H', `Referer: ${getRefererForUrl(rawVideoUrl)}`,
@@ -4828,9 +4861,11 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         }
       });
 
-      req.on('close', () => {
-        curlProc.kill();
-      });
+      const cleanupImageCurl = () => {
+        try { curlProc.kill(); } catch {}
+      };
+      req.on('close', cleanupImageCurl);
+      res.on('close', cleanupImageCurl);
 
       return true;
     }
@@ -4847,11 +4882,14 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       };
 
       req.on('close', cleanup);
+      res.on('close', cleanup);
 
       // 1. Download source video with curl to temporary file
       const curlProc = spawn('curl', [
         '-s',
         '-L',
+        '--max-redirs', '5',
+        ...CURL_SAFE_PROTO_FLAGS,
         '--max-time', '600',
         '--connect-timeout', '30',
         '-H', `Referer: ${getRefererForUrl(rawVideoUrl)}`,
@@ -4919,20 +4957,20 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
           stream.on('error', cleanup);
         });
 
-        ffProc.on('error', (err) => {
+        ffProc.on('error', () => {
           cleanup();
           if (!res.headersSent) {
             res.statusCode = 500;
-            res.end('FFmpeg process error: ' + err.message);
+            res.end('FFmpeg process error');
           }
         });
       });
 
-      curlProc.on('error', (err) => {
+      curlProc.on('error', () => {
         cleanup();
         if (!res.headersSent) {
           res.statusCode = 500;
-          res.end('Curl process error: ' + err.message);
+          res.end('Curl process error');
         }
       });
 
@@ -4953,6 +4991,8 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       const curlArgs = [
         '-s',
         '-L',
+        '--max-redirs', '5',
+        ...CURL_SAFE_PROTO_FLAGS,
         '--max-time', '3600', // 1 hour for large files 50MB+
         '--connect-timeout', '30',
         '-H', `Referer: ${getRefererForUrl(rawVideoUrl)}`,
@@ -4961,20 +5001,17 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
 
       // Support HTTP Range requests (crucial for 50MB+ large files, resume support, and chunked downloads)
       if (rangeHeader && totalLength > 0) {
-        const match = rangeHeader.match(/bytes=(\d*)-(\d*)/);
-        if (match) {
-          const start = match[1] ? parseInt(match[1], 10) : 0;
-          const end = match[2] ? parseInt(match[2], 10) : totalLength - 1;
-          const chunkLength = end - start + 1;
-
-          res.statusCode = 206;
-          res.setHeader('Content-Range', `bytes ${start}-${end}/${totalLength}`);
-          res.setHeader('Content-Length', chunkLength);
-          curlArgs.push('-r', `${start}-${end}`);
-        } else {
-          res.statusCode = 200;
-          res.setHeader('Content-Length', totalLength);
+        const clamped = clampByteRange(rangeHeader, totalLength);
+        if (!clamped.valid) {
+          res.statusCode = 416;
+          res.setHeader('Content-Range', `bytes */${totalLength}`);
+          res.end();
+          return true;
         }
+        res.statusCode = 206;
+        res.setHeader('Content-Range', `bytes ${clamped.start}-${clamped.end}/${totalLength}`);
+        res.setHeader('Content-Length', clamped.chunkLength);
+        curlArgs.push('-r', `${clamped.start}-${clamped.end}`);
       } else {
         res.statusCode = 200;
         if (totalLength > 0) {
@@ -4995,22 +5032,24 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       const curlProc = spawn('curl', curlArgs);
       curlProc.stdout.pipe(res);
 
-      req.on('close', () => {
-        curlProc.kill();
-      });
+      const cleanupMp4Curl = () => {
+        try { curlProc.kill(); } catch {}
+      };
+      req.on('close', cleanupMp4Curl);
+      res.on('close', cleanupMp4Curl);
 
       curlProc.on('error', (err) => {
         console.error('Curl MP4 download error:', err);
         if (!res.headersSent) {
           res.statusCode = 500;
-          res.end('Download error: ' + err.message);
+          res.end('Download error');
         }
       });
     } catch (err: any) {
       console.error('Video download proxy error:', err);
       if (!res.headersSent) {
         res.statusCode = 500;
-        res.end('Download error: ' + err.message);
+        res.end('Download error');
       }
     }
 

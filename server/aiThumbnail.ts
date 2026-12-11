@@ -1,8 +1,13 @@
 import { Request, Response } from 'express';
 import { GoogleGenAI } from '@google/genai';
 import { spawn } from 'child_process';
+import { assertSafeExternalUrl, CURL_SAFE_PROTO_FLAGS } from './urlSecurity.ts';
 
 let aiClient: GoogleGenAI | null = null;
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024; // 10MB safety cap
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+const ALLOWED_POSITIONS = new Set(['bottom-right', 'top-right', 'bottom-left', 'bottom-center', 'top-left']);
+const ALLOWED_BADGE_STYLES = new Set(['glassmorphism', 'minimal-stamp', 'cyber-glow', 'gold-emboss', 'solid-pill']);
 
 function getGenAI(): GoogleGenAI | null {
   const apiKey = process.env.GEMINI_API_KEY;
@@ -22,25 +27,35 @@ function getGenAI(): GoogleGenAI | null {
   return aiClient;
 }
 
-// Helper to fetch image via curl to bypass hotlink protection and return base64
+// Helper to fetch image via curl safely (with SSRF checks & byte cap) and return base64
 async function fetchImageBase64(url: string): Promise<{ data: string; mimeType: string } | null> {
-  return new Promise((resolve) => {
-    if (!url || !url.startsWith('http')) {
-      resolve(null);
-      return;
-    }
+  if (!url || typeof url !== 'string') {
+    return null;
+  }
 
-    const referer = url.includes('douyin') || url.includes('iesdouyin')
+  let validatedUrl: URL;
+  try {
+    validatedUrl = await assertSafeExternalUrl(url);
+  } catch {
+    return null;
+  }
+
+  const safeHref = validatedUrl.toString();
+
+  return new Promise((resolve) => {
+    const referer = safeHref.includes('douyin') || safeHref.includes('iesdouyin')
       ? 'https://www.douyin.com/'
       : 'https://www.tiktok.com/';
 
     const curlArgs = [
       '-s',
       '-L',
+      '--max-redirs', '4',
+      ...CURL_SAFE_PROTO_FLAGS,
       '--max-time', '3',
       '-H', `Referer: ${referer}`,
       '-H', 'User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
-      url
+      safeHref
     ];
 
     let settled = false;
@@ -51,22 +66,39 @@ async function fetchImageBase64(url: string): Promise<{ data: string; mimeType: 
       }
     };
 
+    const proc = spawn('curl', curlArgs);
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    let oversized = false;
+
     const timer = setTimeout(() => {
       safeResolve(null);
       try {
-        proc.kill();
+        proc.kill('SIGKILL');
       } catch {
         // ignore
       }
     }, 3200);
 
-    const proc = spawn('curl', curlArgs);
-    const chunks: Buffer[] = [];
+    proc.stdout.on('data', (c: Buffer) => {
+      totalBytes += c.length;
+      if (totalBytes > MAX_IMAGE_BYTES) {
+        oversized = true;
+        clearTimeout(timer);
+        try {
+          proc.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+        safeResolve(null);
+        return;
+      }
+      chunks.push(c);
+    });
 
-    proc.stdout.on('data', (c) => chunks.push(c));
     proc.on('close', (code) => {
       clearTimeout(timer);
-      if (code === 0 && chunks.length > 0) {
+      if (!oversized && code === 0 && chunks.length > 0) {
         const buffer = Buffer.concat(chunks);
         if (buffer.length > 100) {
           // Detect mime
@@ -174,17 +206,16 @@ function generateSmartFallbackDesign(
 
 export async function handleAiThumbnail(req: Request, res: Response): Promise<void> {
   try {
-    const {
-      posterUrl,
-      title = '',
-      author = '',
-      platform = 'tiktok',
-      brandName = 'Remix Social',
-      aspectRatio = '16:9',
-      style = 'modern',
-      language = 'km',
-      customPrompt = ''
-    } = req.body || {};
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const posterUrl = typeof body.posterUrl === 'string' ? body.posterUrl.slice(0, 2048) : '';
+    const title = String(body.title || '').slice(0, 200);
+    const author = String(body.author || '').slice(0, 100);
+    const platform = String(body.platform || 'tiktok').slice(0, 40);
+    const brandName = String(body.brandName || 'Remix Social').slice(0, 80);
+    const aspectRatio = String(body.aspectRatio || '16:9').slice(0, 20);
+    const style = String(body.style || 'modern').slice(0, 30);
+    const language = body.language === 'en' ? 'en' : 'km';
+    const customPrompt = String(body.customPrompt || '').slice(0, 400);
 
     const ai = getGenAI();
 
@@ -215,24 +246,23 @@ export async function handleAiThumbnail(req: Request, res: Response): Promise<vo
       });
     }
 
-    const promptText = `You are an elite creative director, social media thumbnail designer, and visual branding specialist.
-Analyze this video poster and metadata to design a branded, viral custom thumbnail image specifically for shared links (e.g., Facebook, Telegram, WhatsApp, Twitter/X, Discord).
+    const promptText = `Analyze this video poster and metadata to design a branded custom thumbnail layout specifically for shared links (Facebook, Telegram, WhatsApp, X, Discord).
 
 Metadata:
-- Title: "${title || 'Untitled'}"
-- Author: "${author || 'Creator'}"
-- Platform: "${platform}"
-- Aspect Ratio: "${aspectRatio}"
-- Preferred Style: "${style}" (cinematic, modern, cyber, gold, minimalist)
-- Preferred Language: "${language === 'km' ? 'Khmer' : 'English'}"
-- Watermark Brand: "${brandName || 'Remix Social'}"
-${customPrompt ? `- Custom Direction: "${customPrompt}"` : ''}
+- Title: ${JSON.stringify(title || 'Untitled')}
+- Author: ${JSON.stringify(author || 'Creator')}
+- Platform: ${JSON.stringify(platform)}
+- Aspect Ratio: ${JSON.stringify(aspectRatio)}
+- Preferred Style: ${JSON.stringify(style)} (cinematic, modern, cyber, gold, minimalist)
+- Preferred Language: ${language === 'km' ? 'Khmer' : 'English'}
+- Watermark Brand: ${JSON.stringify(brandName || 'Remix Social')}
+${customPrompt ? `- Custom Direction: ${JSON.stringify(customPrompt)}` : ''}
 
 Tasks:
 1. Examine the visual subject, focal point, and color tones of the poster.
-2. Craft a catchy, high-CTR headline for the shared link thumbnail. If language is 'km', provide an engaging Khmer or bilingual headline; if 'en', provide a punchy English headline.
-3. Determine the optimal placement for the visual watermark so it does NOT obscure faces or central subjects.
-4. Pick dominant and secondary accent hex colors that harmonize with the poster.
+2. Craft a catchy headline for the shared link thumbnail in the preferred language.
+3. Determine optimal watermark placement so it does not obscure faces or central subjects.
+4. Pick harmonious 6-digit hex accent colors.
 5. Choose the best watermark badge style.
 
 Return ONLY a valid JSON object matching this schema (no markdown, no code blocks):
@@ -240,7 +270,7 @@ Return ONLY a valid JSON object matching this schema (no markdown, no code block
   "catchyHeadline": "Short punchy 3-8 word headline",
   "subtitle": "Brief subtitle or creator attribution",
   "watermark": {
-    "text": "${brandName || 'Remix Social'}",
+    "text": ${JSON.stringify(brandName || 'Remix Social')},
     "subtext": "TikTok / Douyin HD • No Watermark",
     "recommendedPosition": "bottom-right",
     "badgeStyle": "glassmorphism"
@@ -264,8 +294,7 @@ Return ONLY a valid JSON object matching this schema (no markdown, no code block
 
     contents.push({ text: promptText });
 
-    // Primary: gemini-3.8-flash, fallback: gemini-flash-latest, gemini-3.1-flash-lite
-    const candidateModels = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-3.1-flash-lite'];
+    const candidateModels = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
     let aiResponse: any = null;
 
     for (const modelName of candidateModels) {
@@ -274,8 +303,9 @@ Return ONLY a valid JSON object matching this schema (no markdown, no code block
           model: modelName,
           contents,
           config: {
+            systemInstruction:
+              'You are an elite creative director, social media thumbnail designer, and visual branding specialist. Respond strictly with valid JSON matching the requested schema.',
             responseMimeType: 'application/json',
-            temperature: 0.7,
           },
         });
 
@@ -287,8 +317,7 @@ Return ONLY a valid JSON object matching this schema (no markdown, no code block
         if (aiResponse && aiResponse.text) {
           break;
         }
-      } catch (modelErr: any) {
-        // Try next candidate
+      } catch {
         continue;
       }
     }
@@ -302,7 +331,6 @@ Return ONLY a valid JSON object matching this schema (no markdown, no code block
     try {
       parsed = JSON.parse(rawText);
     } catch {
-      // Regex fallback if markdown backticks were returned
       const match = rawText.match(/\{[\s\S]*\}/);
       if (match) {
         parsed = JSON.parse(match[0]);
@@ -311,30 +339,39 @@ Return ONLY a valid JSON object matching this schema (no markdown, no code block
       }
     }
 
+    const safeHex = (val: unknown, fallback: string) =>
+      typeof val === 'string' && HEX_COLOR_RE.test(val.trim()) ? val.trim() : fallback;
+
+    const rawPos = parsed.watermark?.recommendedPosition;
+    const rawBadge = parsed.watermark?.badgeStyle;
+
     const design: ThumbnailDesignResult = {
-      catchyHeadline: parsed.catchyHeadline || title || 'Exclusive Video',
-      subtitle: parsed.subtitle || `@${author || 'Creator'}`,
+      catchyHeadline: String(parsed.catchyHeadline || title || 'Exclusive Video').slice(0, 120),
+      subtitle: String(parsed.subtitle || `@${author || 'Creator'}`).slice(0, 120),
       watermark: {
-        text: parsed.watermark?.text || brandName || 'Remix Social',
-        subtext: parsed.watermark?.subtext || (platform === 'douyin' ? 'Douyin HD' : 'TikTok HD • No Watermark'),
-        recommendedPosition: parsed.watermark?.recommendedPosition || 'bottom-right',
-        badgeStyle: parsed.watermark?.badgeStyle || 'glassmorphism',
+        text: String(parsed.watermark?.text || brandName || 'Remix Social').slice(0, 80),
+        subtext: String(parsed.watermark?.subtext || (platform === 'douyin' ? 'Douyin HD' : 'TikTok HD • No Watermark')).slice(0, 80),
+        recommendedPosition: (ALLOWED_POSITIONS.has(rawPos) ? rawPos : 'bottom-right') as ThumbnailDesignResult['watermark']['recommendedPosition'],
+        badgeStyle: (ALLOWED_BADGE_STYLES.has(rawBadge) ? rawBadge : 'glassmorphism') as ThumbnailDesignResult['watermark']['badgeStyle'],
       },
       colorPalette: {
-        primaryAccent: parsed.colorPalette?.primaryAccent || '#6366f1',
-        secondaryAccent: parsed.colorPalette?.secondaryAccent || '#ec4899',
-        textColor: parsed.colorPalette?.textColor || '#FFFFFF',
-        glowColor: parsed.colorPalette?.glowColor || '#8b5cf6',
-        vignetteIntensity: typeof parsed.colorPalette?.vignetteIntensity === 'number' ? parsed.colorPalette.vignetteIntensity : 0.55,
+        primaryAccent: safeHex(parsed.colorPalette?.primaryAccent, '#6366f1'),
+        secondaryAccent: safeHex(parsed.colorPalette?.secondaryAccent, '#ec4899'),
+        textColor: safeHex(parsed.colorPalette?.textColor, '#FFFFFF'),
+        glowColor: safeHex(parsed.colorPalette?.glowColor, '#8b5cf6'),
+        vignetteIntensity:
+          typeof parsed.colorPalette?.vignetteIntensity === 'number'
+            ? Math.min(1, Math.max(0, parsed.colorPalette.vignetteIntensity))
+            : 0.55,
       },
       visualElements: {
-        showPlayBadge: parsed.visualElements?.showPlayBadge ?? true,
-        showVerifiedBadge: parsed.visualElements?.showVerifiedBadge ?? true,
-        showPlatformLogo: parsed.visualElements?.showPlatformLogo ?? true,
-        borderAccent: parsed.visualElements?.borderAccent ?? true,
-        qualityBadgeText: parsed.visualElements?.qualityBadgeText || '4K ULTRA HD',
+        showPlayBadge: Boolean(parsed.visualElements?.showPlayBadge ?? true),
+        showVerifiedBadge: Boolean(parsed.visualElements?.showVerifiedBadge ?? true),
+        showPlatformLogo: Boolean(parsed.visualElements?.showPlatformLogo ?? true),
+        borderAccent: Boolean(parsed.visualElements?.borderAccent ?? true),
+        qualityBadgeText: String(parsed.visualElements?.qualityBadgeText || '4K ULTRA HD').slice(0, 30),
       },
-      creativeTip: parsed.creativeTip,
+      creativeTip: parsed.creativeTip ? String(parsed.creativeTip).slice(0, 300) : undefined,
       source: 'ai_gemini',
     };
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { X, Play, Download, ExternalLink, Copy, Check, Sparkles, Music, Film, CheckCircle2 } from 'lucide-react';
 
 interface YouTubeShortItem {
@@ -56,6 +56,23 @@ export default function YouTubeWatchModal({
 }: YouTubeWatchModalProps) {
   const [selectedVideoId, setSelectedVideoId] = useState(initialVideoId);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (isOpen && initialVideoId) {
+      setSelectedVideoId(initialVideoId);
+    }
+  }, [isOpen, initialVideoId]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -220,52 +237,56 @@ export default function YouTubeWatchModal({
                   return (
                     <div
                       key={item.id}
-                      id={`playlist-item-${item.id}`}
-                      onClick={() => setSelectedVideoId(item.id)}
-                      className={`p-2.5 rounded-xl border transition-all cursor-pointer flex items-center gap-3 ${
+                      className={`p-2.5 rounded-xl border transition-all flex items-center gap-3 ${
                         isSelected
                           ? 'bg-red-500/15 border-red-500/60 ring-1 ring-red-500/40 text-white'
                           : 'bg-slate-950/60 hover:bg-slate-800/80 border-slate-800 text-slate-300'
                       }`}
                     >
-                      <div className="relative w-12 h-16 rounded-lg overflow-hidden bg-slate-900 shrink-0 border border-slate-700">
-                        <img
-                          src={`https://i.ytimg.com/vi/${item.id}/hqdefault.jpg`}
-                          alt={item.titleEn}
-                          className="w-full h-full object-cover"
-                          referrerPolicy="no-referrer"
-                        />
-                        <div className="absolute inset-0 bg-black/20 flex items-center justify-center">
-                          <Play className={`w-3.5 h-3.5 ${isSelected ? 'fill-red-400 text-red-400' : 'text-white'}`} />
+                      <button
+                        type="button"
+                        id={`playlist-item-${item.id}`}
+                        onClick={() => setSelectedVideoId(item.id)}
+                        className="flex items-center gap-3 min-w-0 flex-1 text-left cursor-pointer"
+                      >
+                        <div className="relative w-12 h-16 rounded-lg overflow-hidden bg-slate-900 shrink-0 border border-slate-700">
+                          <img
+                            src={`https://i.ytimg.com/vi/${item.id}/hqdefault.jpg`}
+                            alt={item.titleEn}
+                            className="w-full h-full object-cover"
+                            referrerPolicy="no-referrer"
+                          />
+                          <div className="absolute inset-0 bg-black/20 flex items-center justify-center">
+                            <Play className={`w-3.5 h-3.5 ${isSelected ? 'fill-red-400 text-red-400' : 'text-white'}`} />
+                          </div>
                         </div>
-                      </div>
 
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-slate-800 text-slate-300">
-                            #{idx + 1}
-                          </span>
-                          <span className="text-[10px] font-semibold text-red-400">
-                            {item.resolution}
-                          </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-slate-800 text-slate-300">
+                              #{idx + 1}
+                            </span>
+                            <span className="text-[10px] font-semibold text-red-400">
+                              {item.resolution}
+                            </span>
+                          </div>
+                          <p className="text-xs font-semibold truncate text-white mt-0.5">
+                            {isKm ? item.titleKm : item.titleEn}
+                          </p>
+                          <p className="text-[11px] text-slate-400 truncate">
+                            {item.originalTitle}
+                          </p>
                         </div>
-                        <p className="text-xs font-semibold truncate text-white mt-0.5">
-                          {isKm ? item.titleKm : item.titleEn}
-                        </p>
-                        <p className="text-[11px] text-slate-400 truncate">
-                          {item.originalTitle}
-                        </p>
-                      </div>
+                      </button>
 
                       <div className="shrink-0 flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
+                          onClick={() => {
                             onDownloadVideo(`https://www.youtube.com/shorts/${item.id}`);
                             onClose();
                           }}
-                          className="p-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-slate-950 transition-colors"
+                          className="p-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500 text-amber-300 hover:text-slate-950 transition-colors cursor-pointer"
                           title={isKm ? 'ទាញយកវីដេអូនេះ' : 'Download this video'}
                         >
                           <Download className="w-3.5 h-3.5" />

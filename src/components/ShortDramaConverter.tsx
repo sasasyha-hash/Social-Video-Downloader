@@ -1236,7 +1236,7 @@ export default function ShortDramaConverter({
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 bg-slate-900 border border-slate-800 p-1 rounded-xl">
+          <div className="flex flex-wrap items-center gap-1.5 bg-slate-900 border border-slate-800 p-1 rounded-xl">
             <button
               type="button"
               onClick={() => setImageDisplayFit('contain')}
@@ -1603,8 +1603,8 @@ export default function ShortDramaConverter({
       {creatorResult && (
         <div className="flex flex-col gap-6">
           {/* Creator Profile Header Card */}
-          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-2xl backdrop-blur-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
-            <div className="flex items-center gap-4">
+          <div className="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 sm:p-6 shadow-2xl backdrop-blur-xl flex flex-col md:flex-row items-start md:items-center justify-between gap-5 overflow-hidden">
+            <div className="flex items-center gap-4 min-w-0 w-full md:w-auto">
               {/* Creator Avatar with Lightbox Click & Download button */}
               <div className="relative group shrink-0">
                 {creatorResult.creator.avatar ? (
@@ -1642,7 +1642,7 @@ export default function ShortDramaConverter({
                 </div>
               </div>
 
-              <div className="flex flex-col">
+              <div className="flex flex-col min-w-0 flex-1">
                 <div className="flex items-center gap-2 flex-wrap">
                   <h4 className="text-lg sm:text-xl font-bold text-white">
                     {creatorResult.creator.nickname}
@@ -1675,7 +1675,7 @@ export default function ShortDramaConverter({
             </div>
 
             {/* Stats Chips */}
-            <div className="flex items-center gap-3 self-stretch md:self-center justify-between sm:justify-end">
+            <div className="flex flex-wrap items-center gap-2.5 self-stretch md:self-center justify-between sm:justify-end">
               <div className="bg-slate-950/80 border border-slate-800/90 rounded-xl px-3.5 py-2 flex items-center gap-2">
                 <Users className="w-4 h-4 text-sky-400" />
                 <div className="flex flex-col">
@@ -1709,10 +1709,10 @@ export default function ShortDramaConverter({
           </div>
 
           {/* CREATOR VIEW MODE SWITCHER & REAL-TIME CONTROLS */}
-          <div className="bg-slate-900/90 border border-amber-500/30 rounded-2xl p-4 sm:p-5 flex flex-col gap-4 shadow-xl backdrop-blur-md">
-            <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+          <div className="bg-slate-900/90 border border-amber-500/30 rounded-2xl p-4 sm:p-5 flex flex-col gap-4 shadow-xl backdrop-blur-md overflow-hidden">
+            <div className="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3 min-w-0">
               {/* Primary View Mode Tabs */}
-              <div className="flex items-center gap-2 p-1 bg-slate-950/80 rounded-xl border border-slate-800">
+              <div className="flex flex-wrap items-center gap-2 p-1 bg-slate-950/80 rounded-xl border border-slate-800">
                 <button
                   id="tab-view-all-videos"
                   onClick={() => setCreatorViewMode('videos')}
@@ -2072,11 +2072,11 @@ export default function ShortDramaConverter({
             <div className="flex flex-col gap-6">
               {/* ACTIVE DRAMA EPISODE EXPLORER (when a drama is selected) */}
               {activeDrama && (
-            <div id="active-drama-explorer" className="bg-slate-900/95 border-2 border-amber-500/40 rounded-2xl p-5 sm:p-6 shadow-2xl backdrop-blur-xl flex flex-col gap-6 scroll-mt-24">
+            <div id="active-drama-explorer" className="bg-slate-900/95 border-2 border-amber-500/40 rounded-2xl p-4 sm:p-6 shadow-2xl backdrop-blur-xl flex flex-col gap-6 scroll-mt-24 overflow-hidden">
               {/* Drama Header with Poster Card */}
-              <div className="flex flex-col lg:flex-row items-start justify-between gap-6 pb-5 border-b border-slate-800">
+              <div className="flex flex-col lg:flex-row items-start justify-between gap-6 pb-5 border-b border-slate-800 min-w-0">
                 {/* Drama Poster & Cover Display */}
-                <div className="flex items-start gap-4 sm:gap-5 w-full lg:w-auto">
+                <div className="flex items-start gap-4 sm:gap-5 w-full lg:w-auto min-w-0">
                   {/* Poster Thumbnail */}
                   {(() => {
                     const posterUrl = getDramaPoster(activeDrama, episodesData?.episodes?.[0]);
@@ -2141,7 +2141,7 @@ export default function ShortDramaConverter({
                   })()}
 
                   {/* Title & Info */}
-                  <div className="flex-1">
+                  <div className="flex-1 min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="text-xs font-bold px-2.5 py-0.5 rounded-full bg-amber-500 text-slate-950">
                         {isKm ? 'កំពុងមើលភាគរឿង' : 'Selected Drama'}
@@ -2253,7 +2253,7 @@ export default function ShortDramaConverter({
                 </div>
 
                 {/* Queue All Videos & Delete Drama Buttons */}
-                <div className="flex items-center gap-2 shrink-0 self-end lg:self-center flex-wrap">
+                <div className="flex items-center gap-2 w-full lg:w-auto shrink-0 self-end lg:self-center flex-wrap">
                   {/* Quick Auto-Cycle Trigger for Active Drama */}
                   <button
                     id="auto-cycle-active-drama-btn"
@@ -2322,9 +2322,9 @@ export default function ShortDramaConverter({
                 <div className="flex flex-col gap-5">
                   {/* Selected Episode Action Panel with Original Thumbnail Cover */}
                   {selectedEpisode && (
-                    <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-4 sm:p-5 flex flex-col gap-4 shadow-xl">
-                      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                        <div className="flex items-center gap-3.5">
+                    <div className="bg-slate-950/90 border border-slate-800 rounded-xl p-4 sm:p-5 flex flex-col gap-4 shadow-xl overflow-hidden">
+                      <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 min-w-0">
+                        <div className="flex items-center gap-3.5 min-w-0 w-full md:w-auto">
                           {/* Original Episode Cover Thumbnail */}
                           {(() => {
                             const epCover = selectedEpisode.originCover || selectedEpisode.cover;
@@ -2368,7 +2368,7 @@ export default function ShortDramaConverter({
                             );
                           })()}
 
-                          <div>
+                          <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 flex-wrap">
                               <h5 className="text-base sm:text-lg font-bold text-white">
                                 {isKm ? `ភាគទី ${selectedEpisode.episodeNumber}` : `Episode ${selectedEpisode.episodeNumber}`}
@@ -2392,7 +2392,7 @@ export default function ShortDramaConverter({
                             <p className="text-xs text-slate-300 mt-1 line-clamp-1">
                               {selectedEpisode.title}
                             </p>
-                            <p className="text-xs text-slate-400 font-mono mt-0.5 truncate max-w-sm sm:max-w-md">
+                            <p className="text-xs text-slate-400 font-mono mt-0.5 truncate max-w-full sm:max-w-md">
                               {selectedEpisode.videoUrl}
                             </p>
                           </div>
@@ -2500,8 +2500,8 @@ export default function ShortDramaConverter({
                   )}
 
                   {/* Episodes Explorer View Mode Switcher */}
-                  <div id="browse-episodes-section" className="flex items-center justify-between gap-3 text-xs scroll-mt-24">
-                    <div className="flex items-center gap-2">
+                  <div id="browse-episodes-section" className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs scroll-mt-24">
+                    <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-bold text-slate-300 flex items-center gap-1.5">
                         <Layers className="w-4 h-4 text-amber-400" />
                         <span>{isKm ? 'រុករកភាគទាំងអស់:' : 'Browse Episodes:'}</span>
@@ -2512,7 +2512,7 @@ export default function ShortDramaConverter({
                     </div>
 
                     {/* View Switcher: Grid vs Original Cover Gallery */}
-                    <div className="flex items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800">
+                    <div className="flex flex-wrap items-center gap-1 bg-slate-950 p-1 rounded-xl border border-slate-800 w-full sm:w-auto">
                       <button
                         id="btn-view-mode-grid"
                         onClick={() => setEpisodeViewMode('grid')}
@@ -2687,11 +2687,11 @@ export default function ShortDramaConverter({
           )}
 
           {/* DRAMAS CATALOG LIST / GRID */}
-          <div className="flex flex-col gap-4">
+          <div className="flex flex-col gap-4 min-w-0 w-full">
             {/* Filter & Search Bar */}
-            <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 flex flex-col gap-3">
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-                <div className="relative flex-1">
+            <div className="bg-slate-900/80 border border-slate-800 rounded-2xl p-4 flex flex-col gap-3 min-w-0 w-full overflow-hidden">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 min-w-0 w-full">
+                <div className="relative flex-1 min-w-0">
                   <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                   <input
                     id="search-drama-filter"
@@ -2731,7 +2731,7 @@ export default function ShortDramaConverter({
 
                 {/* Genre Filter Pills */}
                 {allThemes.length > 0 && (
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none w-full sm:w-auto min-w-0">
                     <button
                       onClick={() => setSelectedTag('all')}
                       className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap cursor-pointer transition-all ${
@@ -2760,7 +2760,7 @@ export default function ShortDramaConverter({
               </div>
 
               {/* Quick Alphabet Filter Bar (A, B, C...) */}
-              <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none text-[11px] pt-1 border-t border-slate-800/60">
+              <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none text-[11px] pt-1 border-t border-slate-800/60 w-full min-w-0">
                 <span className="text-slate-500 font-bold px-1 shrink-0">{isKm ? 'អក្សរ:' : 'Letter:'}</span>
                 <button
                   onClick={() => setDramaSearch('')}

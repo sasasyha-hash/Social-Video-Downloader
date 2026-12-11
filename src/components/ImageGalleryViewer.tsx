@@ -128,7 +128,7 @@ export default function ImageGalleryViewer({
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
-      URL.revokeObjectURL(zipUrl);
+      setTimeout(() => URL.revokeObjectURL(zipUrl), 10000);
 
       if (onShowToast) {
         onShowToast(isKm ? `បានទាញយករូបភាពទាំង ${rawImages.length} ក្នុងកញ្ចប់ ZIP រួចរាល់!` : `Downloaded all ${rawImages.length} images as ZIP!`);
