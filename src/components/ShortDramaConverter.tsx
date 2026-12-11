@@ -44,6 +44,7 @@ import SmartTitleAutocomplete from './SmartTitleAutocomplete';
 import GlobalSocialSearchModal from './GlobalSocialSearchModal';
 import AutoCycleWorkflowController from './AutoCycleWorkflowController';
 import { TIKTOK_DRAMA_CHANNELS } from '../data/dramaChannels';
+import { saveLiveChannelAvatar } from '../utils/channelAvatarHelper';
 import { DramaTitleItem } from '../data/popularDramaTitles';
 import type {
   ShortDramaEpisode,
@@ -306,6 +307,9 @@ export default function ShortDramaConverter({
 
         setCreatorResult(data);
         setSingleDramaResult(null);
+        if (data.creator?.avatar && data.creator?.username) {
+          saveLiveChannelAvatar(data.creator.username, data.creator.avatar);
+        }
 
         // Pre-populate cached episodes from dramaList if embedded
         if (data.dramaList && data.dramaList.length > 0) {

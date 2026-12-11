@@ -15,6 +15,7 @@ export interface DramaChannel {
   themeGradient: string; // gradient classes for card/button accents
   platform?: 'tiktok' | 'douyin' | 'bilibili' | 'kuaishou' | 'youtube';
   logoUrl?: string; // official SVG or image logo
+  avatarUrl?: string; // channel creator profile avatar image
   posterUrl: string; // high-resolution drama poster cover
   previewDramaTitle?: string; // featured popular drama title
   episodeCount?: string; // e.g. "88 ភាគ"
@@ -39,7 +40,7 @@ export const TIKTOK_DRAMA_CHANNELS: DramaChannel[] = [
     themeGradient: 'from-red-600 via-rose-600 to-amber-500',
     platform: 'youtube',
     logoUrl: '/logos/youtube.svg',
-    posterUrl: 'https://i.ytimg.com/vi/bZlG2jzSxAw/hqdefault.jpg',
+    posterUrl: '',
     previewDramaTitle: 'ราสเบอร์รี่ออร์แกนิก 🍓 9x16 1440p2K',
     episodeCount: 'Shorts 2K',
     youtubeVideoId: 'bZlG2jzSxAw'
@@ -103,6 +104,7 @@ export const TIKTOK_DRAMA_CHANNELS: DramaChannel[] = [
     themeGradient: 'from-rose-500 via-red-500 to-amber-500',
     platform: 'bilibili',
     logoUrl: '/logos/bilibili.svg',
+    avatarUrl: '/api/proxy-media?url=https%3A%2F%2Fi2.hdslb.com%2Fbfs%2Fface%2F58cab87526d420b00c5c7d952bf4cdd5db3a6e55.jpg',
     posterUrl: 'https://images.unsplash.com/photo-1509198397868-475647b2a1e5?w=600&auto=format&fit=crop&q=80',
     previewDramaTitle: '爆款小说短剧: 剑神重生',
     episodeCount: '416+ វីដេអូ'
@@ -124,6 +126,7 @@ export const TIKTOK_DRAMA_CHANNELS: DramaChannel[] = [
     themeGradient: 'from-sky-400 via-blue-500 to-pink-500',
     platform: 'bilibili',
     logoUrl: '/logos/bilibili.svg',
+    avatarUrl: '/api/proxy-media?url=https%3A%2F%2Fi2.hdslb.com%2Fbfs%2Fface%2F05954faf4210626ceae1a3eb5cacdecab5a61fe7.jpg',
     posterUrl: 'https://images.unsplash.com/photo-1485846234645-a62644f84728?w=600&auto=format&fit=crop&q=80',
     previewDramaTitle: '全球美食短剧特辑: 子文又饿了',
     episodeCount: '1.28M Fans'
@@ -229,7 +232,7 @@ export const TIKTOK_DRAMA_CHANNELS: DramaChannel[] = [
     themeGradient: 'from-pink-500 to-rose-500',
     platform: 'tiktok',
     logoUrl: '/logos/tiktok.svg',
-    posterUrl: 'https://images.unsplash.com/photo-1518173946687-a4c8a383392e?w=600&auto=format&fit=crop&q=80',
+    posterUrl: 'https://images.unsplash.com/photo-1524985069026-dd778a71c7b4?w=600&auto=format&fit=crop&q=80',
     previewDramaTitle: 'Peach Mochi Sweet Romance',
     episodeCount: '60 ភាគ'
   },
@@ -355,7 +358,7 @@ export const TIKTOK_DRAMA_CHANNELS: DramaChannel[] = [
     themeGradient: 'from-indigo-500 to-violet-500',
     platform: 'tiktok',
     logoUrl: '/logos/tiktok.svg',
-    posterUrl: 'https://images.unsplash.com/photo-1579783902614-a3fb3927b675?w=600&auto=format&fit=crop&q=80',
+    posterUrl: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=600&auto=format&fit=crop&q=80',
     previewDramaTitle: 'Bell YN Top Viral Episodes',
     episodeCount: '90 ភាគ'
   },
@@ -481,7 +484,7 @@ export const TIKTOK_DRAMA_CHANNELS: DramaChannel[] = [
     themeGradient: 'from-fuchsia-500 to-pink-500',
     platform: 'tiktok',
     logoUrl: '/logos/tiktok.svg',
-    posterUrl: 'https://images.unsplash.com/photo-1518173946687-a4c8a383392e?w=600&auto=format&fit=crop&q=80',
+    posterUrl: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=600&auto=format&fit=crop&q=80',
     previewDramaTitle: 'Mimpi Indah Sang Putri',
     episodeCount: '72 ភាគ'
   },

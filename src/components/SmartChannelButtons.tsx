@@ -23,6 +23,13 @@ import {
   Download
 } from 'lucide-react';
 import { TIKTOK_DRAMA_CHANNELS, DramaChannel } from '../data/dramaChannels';
+import {
+  CHANNEL_AVATARS_UPDATED_EVENT,
+  getChannelFallbackAvatar,
+  getChannelProfileAvatar,
+  getChannelSafePoster,
+  loadLiveChannelAvatars
+} from '../utils/channelAvatarHelper';
 
 interface Props {
   isKm: boolean;
@@ -84,6 +91,23 @@ export default function SmartChannelButtons({
       localStorage.setItem('svd_fav_channels', JSON.stringify(favoriteIds));
     } catch {}
   }, [favoriteIds]);
+
+  const [liveAvatars, setLiveAvatars] = useState<Record<string, string>>(() => loadLiveChannelAvatars());
+
+  useEffect(() => {
+    const handleAvatarsUpdated = (event: Event) => {
+      const custom = event as CustomEvent<Record<string, string>>;
+      if (custom?.detail) {
+        setLiveAvatars(custom.detail);
+      } else {
+        setLiveAvatars(loadLiveChannelAvatars());
+      }
+    };
+    window.addEventListener(CHANNEL_AVATARS_UPDATED_EVENT, handleAvatarsUpdated);
+    return () => window.removeEventListener(CHANNEL_AVATARS_UPDATED_EVENT, handleAvatarsUpdated);
+  }, []);
+
+  const headerPreviewChannels = useMemo(() => TIKTOK_DRAMA_CHANNELS.slice(0, 5), []);
 
   const toggleFavorite = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -208,16 +232,16 @@ export default function SmartChannelButtons({
           !isCollapsed ? 'border-b border-slate-800/80' : ''
         }`}
       >
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-amber-500 via-rose-500 to-indigo-600 flex items-center justify-center text-slate-950 font-bold shadow-lg shadow-amber-500/25 shrink-0">
             <Tv className="w-5 h-5 text-slate-950 stroke-[2.5]" />
           </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2.5 flex-wrap">
               <h3 className="text-base sm:text-lg font-bold text-white flex items-center gap-2 flex-wrap">
                 <span>{isKm ? `បណ្តុំប៉ុស្តិ៍ឆ្លាតវៃទាំង ${TIKTOK_DRAMA_CHANNELS.length}` : `${TIKTOK_DRAMA_CHANNELS.length} Smart Channels`}</span>
                 <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-rose-500 text-slate-950 shadow-sm">
-                  {isKm ? '🖼️ LOGO & POSTER 3D' : '🖼️ LOGO & POSTER 3D'}
+                  {isKm ? '🖼️ PROFILE & POSTER' : '🖼️ PROFILE & POSTER'}
                 </span>
                 {isCollapsed && (
                   <span className="text-[11px] font-medium px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300 flex items-center gap-1">
@@ -226,15 +250,43 @@ export default function SmartChannelButtons({
                   </span>
                 )}
               </h3>
+              {/* Stacked Channel Profile Avatars Preview */}
+              <div className="hidden sm:flex items-center gap-1.5 shrink-0" aria-label={isKm ? 'រូបភាព Profile ប៉ុស្តិ៍' : 'Channel Profile Avatars'}>
+                <div className="flex -space-x-2">
+                  {headerPreviewChannels.map(ch => {
+                    const chAvatar = getChannelProfileAvatar(ch, liveAvatars);
+                    const chFallback = getChannelFallbackAvatar(ch);
+                    return (
+                      <img
+                        key={`header-avatar-${ch.id}`}
+                        src={chAvatar}
+                        alt={ch.displayName}
+                        title={`${ch.displayName} (${ch.handle})`}
+                        className="channel-header-avatar w-7 h-7 rounded-full object-cover ring-2 ring-slate-900 bg-slate-950 shadow-sm"
+                        referrerPolicy="no-referrer"
+                        onError={e => {
+                          const img = e.currentTarget;
+                          if (img.dataset.fallbackApplied === '1') return;
+                          img.dataset.fallbackApplied = '1';
+                          img.src = chFallback;
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+                <span className="text-[11px] font-mono tabular-nums text-amber-300/90 font-semibold">
+                  +{Math.max(0, TIKTOK_DRAMA_CHANNELS.length - headerPreviewChannels.length)}
+                </span>
+              </div>
             </div>
             <p className="text-xs text-slate-400 mt-0.5">
               {isKm
                 ? (isCollapsed
-                    ? `ចុចត្រង់នេះ ឬចុចប៊ូតុង "ពង្រីក" ដើម្បីមើលរូបភាព Logo & Poster របស់ប៉ុស្តិ៍ TikTok, Bilibili & Kuaishou ទាំង ${TIKTOK_DRAMA_CHANNELS.length}`
-                    : 'បង្ហាញរូបភាព Logo Poster កម្រិតច្បាស់ • ចុច ១ ដងដើម្បីស្កេនរឿងភាគ ឬបញ្ជូនទៅ Batch Queue')
+                    ? `ចុចត្រង់នេះ ឬចុចប៊ូតុង "ពង្រីក" ដើម្បីមើលរូបភាព Profile, Logo & Poster របស់ប៉ុស្តិ៍ទាំង ${TIKTOK_DRAMA_CHANNELS.length}`
+                    : 'បង្ហាញរូបភាព Profile ប៉ុស្តិ៍ និង Poster កម្រិតច្បាស់ • ចុច ១ ដងដើម្បីស្កេនរឿងភាគ ឬបញ្ជូនទៅ Batch Queue')
                 : (isCollapsed
-                    ? `Click here or click "Expand" to view Logo & Poster of all ${TIKTOK_DRAMA_CHANNELS.length} smart channels (TikTok, Bilibili & Kuaishou)`
-                    : 'Displaying official platform logos & HD drama posters • 1-click to scan episodes or queue to Batch')}
+                    ? `Click here or click "Expand" to view Profile Avatars, Logos & Posters of all ${TIKTOK_DRAMA_CHANNELS.length} smart channels`
+                    : 'Displaying channel Profile Avatars & HD Posters • 1-click to scan episodes or queue to Batch')}
             </p>
           </div>
         </div>
@@ -435,6 +487,10 @@ export default function SmartChannelButtons({
                     ? '/logos/douyin.svg'
                     : '/logos/tiktok.svg');
 
+                const profileAvatar = getChannelProfileAvatar(channel, liveAvatars);
+                const fallbackAvatar = getChannelFallbackAvatar(channel);
+                const safePoster = getChannelSafePoster(channel);
+
                 return (
                   <div
                     key={channel.id}
@@ -449,11 +505,17 @@ export default function SmartChannelButtons({
                     {/* Top Poster Cover Banner with Official Logo */}
                     <div className="relative w-full h-36 sm:h-40 overflow-hidden bg-slate-950">
                       <img
-                        src={channel.posterUrl}
+                        src={safePoster}
                         alt={channel.previewDramaTitle || channel.displayName}
                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
                         loading="lazy"
                         referrerPolicy="no-referrer"
+                        onError={e => {
+                          const img = e.currentTarget;
+                          if (img.dataset.fallbackApplied === '1') return;
+                          img.dataset.fallbackApplied = '1';
+                          img.src = fallbackAvatar;
+                        }}
                       />
                       {/* Gradient overlay for text legibility */}
                       <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/40 to-transparent" />
@@ -517,14 +579,32 @@ export default function SmartChannelButtons({
                       </div>
                     </div>
 
-                    {/* Card Body: Channel Avatar, Handle, Badges & Description */}
-                    <div className="p-3.5 flex flex-col justify-between gap-2.5 flex-1">
-                      {/* Avatar Initials, Handle, Display Name */}
+                    {/* Card Body: Channel Profile Avatar, Handle, Badges & Description */}
+                    <div className="p-3.5 flex flex-col justify-between gap-2.5 flex-1 min-w-0">
+                      {/* Channel Profile Image, Handle, Display Name */}
                       <div className="flex items-center gap-2.5 min-w-0">
-                        <div
-                          className={`w-8 h-8 rounded-lg bg-gradient-to-br ${channel.themeGradient} flex items-center justify-center text-slate-950 font-bold text-xs shadow-md shrink-0 uppercase`}
-                        >
-                          {channel.countryCode.slice(0, 2)}
+                        <div className="relative shrink-0">
+                          <img
+                            src={profileAvatar}
+                            alt={`${channel.displayName} profile`}
+                            className="channel-profile-avatar w-11 h-11 rounded-full object-cover ring-2 ring-amber-400/50 bg-slate-900 shadow-md"
+                            loading="lazy"
+                            referrerPolicy="no-referrer"
+                            onError={e => {
+                              const img = e.currentTarget;
+                              if (img.dataset.fallbackApplied === '1') return;
+                              img.dataset.fallbackApplied = '1';
+                              img.src = fallbackAvatar;
+                            }}
+                          />
+                          <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-slate-950 border border-slate-700 flex items-center justify-center shadow-xs">
+                            <img
+                              src={platformLogo}
+                              alt=""
+                              className="w-2.5 h-2.5 object-contain"
+                              referrerPolicy="no-referrer"
+                            />
+                          </span>
                         </div>
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-1.5">
@@ -661,23 +741,32 @@ export default function SmartChannelButtons({
                     ? '/logos/douyin.svg'
                     : '/logos/tiktok.svg');
 
+                const profileAvatar = getChannelProfileAvatar(channel, liveAvatars);
+                const fallbackAvatar = getChannelFallbackAvatar(channel);
+
                 return (
                   <div
                     key={channel.id}
                     id={`channel-pill-${channel.id}`}
-                    className={`group inline-flex items-center gap-2 p-1.5 rounded-xl border transition-all cursor-pointer ${
+                    className={`group inline-flex items-center gap-2 p-1.5 rounded-xl border transition-all cursor-pointer max-w-full ${
                       isCurrentActive
                         ? 'bg-amber-500/20 border-amber-500/60 shadow-md shadow-amber-500/10 text-white'
                         : 'bg-slate-950/85 hover:bg-slate-900 border-slate-800 hover:border-amber-500/40 text-slate-200'
                     }`}
                     onClick={() => handleScan(channel)}
                   >
-                    {/* Mini Poster Thumbnail */}
+                    {/* Channel Profile Avatar */}
                     <img
-                      src={channel.posterUrl}
-                      alt={channel.displayName}
-                      className="w-7 h-7 rounded-lg object-cover shadow-xs border border-amber-400/30 shrink-0"
+                      src={profileAvatar}
+                      alt={`${channel.displayName} profile`}
+                      className="channel-profile-avatar w-7 h-7 rounded-full object-cover shadow-xs ring-1 ring-amber-400/50 bg-slate-900 shrink-0"
                       referrerPolicy="no-referrer"
+                      onError={e => {
+                        const img = e.currentTarget;
+                        if (img.dataset.fallbackApplied === '1') return;
+                        img.dataset.fallbackApplied = '1';
+                        img.src = fallbackAvatar;
+                      }}
                     />
 
                     {/* Official Platform Logo */}

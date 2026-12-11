@@ -64,6 +64,7 @@ import YouTubeWatchModal from './components/YouTubeWatchModal';
 import ThemeSelector from './components/ThemeSelector';
 import { THEME_PRESETS, ThemePresetId, applyTheme, getStoredTheme } from './utils/themePresets';
 import { getLayoutContainerClasses } from './utils/layoutHelper';
+import { saveLiveChannelAvatar } from './utils/channelAvatarHelper';
 import { DramaTitleItem, POPULAR_DRAMA_TITLES } from './data/popularDramaTitles';
 import { VideoInfo, HistoryItem, AppSettings, DouyinCreatorScanResult, VideoQualityOption } from './types';
 import { downloadWithTurboEngine, TurboThreadProgress } from './utils/turboDownloader';
@@ -438,6 +439,9 @@ export default function App() {
       }
 
       setVideoData(data);
+      if (data.author?.avatar && data.author?.username) {
+        saveLiveChannelAvatar(data.author.username, data.author.avatar);
+      }
       if (settings.defaultQuality) {
         setSelectedQuality(settings.defaultQuality);
       } else if (data.quality?.toLowerCase().includes('4k') || data.quality?.toLowerCase().includes('2160')) {
